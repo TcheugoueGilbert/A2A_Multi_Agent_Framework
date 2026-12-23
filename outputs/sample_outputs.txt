@@ -1,0 +1,250 @@
+
+========================================================================
+TASK 1 - Agent design & specialisation
+========================================================================
+Polymorphism: same call receive(msg), different role-specific output
+  IntakeAgent        -> [Intake] ORD-DEMO validated: 1 line(s), total $50.00
+  InventoryAgent     -> [Inventory] reserved 2 unit(s) at WH-EAST
+  FraudAgent         -> [Fraud] score 0 < 60: cleared []
+  PaymentAgent       -> [Payment:payment] captured $50.00 (card) TX-D89D9A539D
+  ShippingAgent      -> [Shipping] FastShip standard, ETA 5d, $5.99
+  NotificationAgent  -> [Notify] Order ORD-DEMO status: paid.
+
+Stateful agent: inventory history after one call -> 1 entry; stock SKU-MOUSE = 48
+
+Mutable class attribute pitfall
+  BUG  : A.history = ['A:x', 'B:y'] | B.history = ['A:x', 'B:y'] | shared: True
+  FIXED: A.history = ['A:x'] | B.history = ['B:y'] | shared: False
+
+========================================================================
+TASK 2 - Structured messages
+========================================================================
+  Message(from='customer', intent='order.placed', content='ORD-1', ctx=[-])
+  Message(from='intake', intent='inventory.check', content='ORD-1', ctx=[-])
+  Message(from='fraud', intent='payment.charge', content='ORD-1', ctx=[-])
+  Message(from='payment', intent='shipping.schedule', content='ORD-1', ctx=[-])
+  Message(from='shipping', intent='notify.customer', content='ORD-1', ctx=[-])
+  Message(from='customer', intent='refund.request', content='ORD-1', ctx=[-])
+
+Intent-based dispatch (same agent, behaviour depends on msg.intent):
+  [refund.request] [Support] refund opened for ORD-1
+  [order.status  ] [Support] status of ORD-1: shipped
+  [order.placed  ] [Support] cannot handle intent 'order.placed'
+
+ValidatedMessage:
+  rejected -> unknown intent 'make.coffee'; valid: ['inventory.check', 'notify.customer', 'order.placed', 'order.status', 'payment.charge', 'refund.request', 'risk.assess', 'shipping.schedule']
+  accepted -> ValidatedMessage(from='x', intent='order.placed', content='ORD-1', ctx=[-])
+
+TimestampedMessage: TimestampedMessage(from='x', intent='order.placed', content='ORD-1', ctx=[-], at=2026-11-24T06:58:46.452+00:00)
+
+InboxAgent audit trail:
+ # sender       intent             content
+ 1 customer     refund.request     ORD-1
+ 2 customer     order.status       ORD-1
+ 3 customer     order.placed       ORD-1
+
+========================================================================
+TASK 3 - Capability-based routing
+========================================================================
+agent            prio load  capabilities
+intake              0    0  order.placed
+inventory           0    0  inventory.check
+fraud               0    0  risk.assess
+payment            10    0  payment.charge
+payment_backup      1    0  payment.charge
+shipping            0    0  shipping.schedule
+notifier            0    0  notify.customer
+support             0    0  refund.request, order.status
+
+Capability inventory (inverted index):
+intent               agents
+inventory.check      inventory
+notify.customer      notifier
+order.placed         intake
+order.status         support
+payment.charge       payment, payment_backup  <- overlap
+refund.request       support
+risk.assess          fraud
+shipping.schedule    shipping
+
+  first_match  payment.charge -> ['payment']
+
+  all_match    payment.charge -> ['payment', 'payment_backup']
+
+  priority     payment.charge -> ['payment']
+
+Overlap risk: register the backup gateway FIRST
+  first_match  -> ['payment_backup']   (first_match depends on registration order)
+  priority     -> ['payment']   (first_match depends on registration order)
+
+Unroutable intent (typo) -> False 
+  diagnostics: no agent declares capability 'payment.charg'. Known intents: ['inventory.check', 'notify.customer', 'order.placed', 'order.status', 'payment.charge', 'refund.request', 'risk.assess', 'shipping.schedule']. Did you mean ['payment.charge']?
+  load[first_match ] {'pay_a': 30, 'pay_b': 0, 'pay_c': 0}
+  load[priority    ] {'pay_a': 30, 'pay_b': 0, 'pay_c': 0}
+  load[round_robin ] {'pay_a': 10, 'pay_b': 10, 'pay_c': 10}
+  load[least_loaded] {'pay_a': 10, 'pay_b': 10, 'pay_c': 10}
+
+========================================================================
+TASK 4 - Delegation between agents
+========================================================================
+Multi-hop chain (coordinator -> warehouse -> courier):
+   coordinator (plans the order) processed 'ORD-77'
+   warehouse (picks and packs) processed 'ORD-77'
+   courier (books carrier) processed 'ORD-77'
+
+Shared delegation log:
+ # from         to           intent             status             content
+ 1 coordinator  warehouse    inventory.check    delivered          ORD-77
+ 2 warehouse    courier      shipping.schedule  delivered          ORD-77
+
+Circular delegation (courier -> coordinator closes the loop):
+  blocked -> circular delegation: coordinator -> warehouse -> courier -> coordinator
+ # from         to           intent             status             content
+ 1 coordinator  warehouse    inventory.check    delivered          ORD-77
+ 2 warehouse    courier      shipping.schedule  delivered          ORD-77
+ 3 courier      coordinator  order.placed       blocked_circular   ORD-77
+
+TTL safeguard (ttl=1 on a 3-agent chain):
+  blocked -> TTL exhausted after 2 hops: ['coordinator', 'warehouse']
+
+Conditional delegation (support handles refunds, delegates shipping):
+   ['[Support] refund opened for ORD-5']
+   ['[Shipping] FastShip standard, ETA 5d, $5.99']
+ # from         to           intent             status             content
+ 1 support      support      refund.request     handled_locally    ORD-5
+ 2 support      shipping     shipping.schedule  delivered          ORD-5
+
+Side by side - same message via routing vs delegation:
+  ROUTING   : sender unaware of recipient; router chose ['shipping'] by capability
+  DELEGATION: 'support' explicitly handed the task to 'shipping' (logged: delivered)
+
+========================================================================
+TASK 5 - Conversation context
+========================================================================
+None -> {} inside __init__: contexts independent -> {'k': 1} {} | same object: False
+context={} default (BUG): y.context -> {'leak': True} | same object: True
+
+Context-aware behaviour (shipping reads budget):
+  budget=$ 50.0: [Shipping] FastShip express, ETA 2d, $19.99
+  budget=$ 10.0: [Shipping] FastShip standard, ETA 5d, $5.99 (express downgraded: budget too low)
+
+3-agent context flow with dict unpacking {**old, **new}:
+  customer          3 keys: ['customer_id', 'items', 'order_id']
+  after intake      6 keys: ['customer_id', 'item_count', 'items', 'order_id', 'status', 'total']
+  after inventory   8 keys: ['customer_id', 'item_count', 'items', 'order_id', 'reserved', 'status', 'total', 'warehouse']
+  after fraud      10 keys: ['customer_id', 'item_count', 'items', 'order_id', 'reserved', 'risk_flags', 'risk_score', 'status', 'total', 'warehouse']
+
+Message-level context vs agent-level state:
+  msg.context (travels with the message, per order): {'order_id': 'O-1', 'risk_score': 0}
+  agent.history (stays inside the agent, across orders): 1 processed task(s)
+
+Context validation (REQUIRED_CONTEXT):
+  refused -> payment refuses to process: missing context keys ['payment_method']
+
+========================================================================
+TASK 6 - A2A protocol envelope
+========================================================================
+{
+  "content": "ORD-1",
+  "context": {
+    "customer_id": "C-1",
+    "items": [
+      {
+        "qty": 1,
+        "sku": "SKU-MOUSE",
+        "unit_price": 25.0
+      }
+    ],
+    "order_id": "ORD-1"
+  },
+  "intent": "order.placed",
+  "receiver": "intake",
+  "sender": "customer"
+}
+
+Lossless round trip (dict equal): True
+
+Receiver verification:
+  rejected -> intake received a message addressed to 'fraud'
+
+Double-check dispatch in the Router:
+  unknown receiver  ok=False receiver 'ghost' is not registered; known: ['intake', 'inventory', 'fr
+  wrong capability  ok=False receiver 'fraud' does not declare capability 'order.placed'
+  valid receiver    ok=True 
+
+Serialise -> store -> replay (3-message workflow):
+  stored copy identical to originals: True
+  replay order.placed     -> ['intake'] (receiver stamped: 'intake')
+  replay inventory.check  -> ['inventory'] (receiver stamped: 'inventory')
+  replay risk.assess      -> ['fraud'] (receiver stamped: 'fraud')
+
+========================================================================
+TASK 7 - Full system integration & orchestration
+========================================================================
+WF-2B6030BF  scenario=happy_path  status=completed  hops=6
+  [1]   customer --order.placed--> intake
+  [2]     intake --inventory.check--> inventory
+  [3]  inventory --risk.assess--> fraud
+  [4]      fraud --payment.charge--> payment
+  [5]    payment --shipping.schedule--> shipping
+  [6]   shipping --notify.customer--> notifier
+     -> [Notify] Your order ORD-1001 is on its way (FastShip, ETA 5 days).
+
+WF-953E8EAC  scenario=out_of_stock  status=completed  hops=3
+  [1]   customer --order.placed--> intake
+  [2]     intake --inventory.check--> inventory
+  [3]  inventory --notify.customer--> notifier
+     -> [Notify] Sorry, order ORD-1002 could not be accepted (out_of_stock).
+
+WF-08C7F4AF  scenario=fraud_hold  status=completed  hops=4
+  [1]   customer --order.placed--> intake
+  [2]     intake --inventory.check--> inventory
+  [3]  inventory --risk.assess--> fraud
+  [4]      fraud --notify.customer--> notifier
+     -> [Notify] Order ORD-1003 needs a quick manual review; we will email you shortly.
+
+WF-7ECDF9E0  scenario=payment_declined  status=completed  hops=5
+  [1]   customer --order.placed--> intake
+  [2]     intake --inventory.check--> inventory
+  [3]  inventory --risk.assess--> fraud
+  [4]      fraud --payment.charge--> payment
+  [5]    payment --notify.customer--> notifier
+     -> [Notify] Payment for order ORD-1004 was declined (limit_exceeded).
+
+WF-7F850500  scenario=express_low_budget  status=completed  hops=6
+  [1]   customer --order.placed--> intake
+  [2]     intake --inventory.check--> inventory
+  [3]  inventory --risk.assess--> fraud
+  [4]      fraud --payment.charge--> payment
+  [5]    payment --shipping.schedule--> shipping
+  [6]   shipping --notify.customer--> notifier
+     -> [Notify] Your order ORD-1005 is on its way (FastShip, ETA 5 days).
+
+WF-81459DD3  scenario=missing_context  status=failed  hops=3
+  [1]   customer --order.placed--> intake
+  [2]     intake --inventory.check--> inventory
+  [3]  inventory --risk.assess--> fraud
+  [4]      fraud --payment.charge--> payment
+     -> payment refuses to process: missing context keys ['payment_method']
+
+Scenario comparison
+scenario             status     hops business status    ctx keys
+happy_path           completed     6 shipped                  25
+out_of_stock         completed     3 rejected                 13
+fraud_hold           completed     4 held_for_review          18
+payment_declined     completed     5 payment_declined         19
+express_low_budget   completed     6 shipped                  26
+missing_context      failed        3 risk_cleared             12
+
+max_hops safety: re-running happy_path with max_hops=3
+  status = aborted_max_hops | max_hops=3 reached
+
+trace_log.json written with 7 workflows
+
+========================================================================
+BONUS - strategies, visual trace, LLM adapter
+========================================================================
+round_robin / least_loaded implemented in Router (see load distribution in Task 3).
+charts written to outputs/charts
+LLM-backed agent (stub callable): [Notify/LLM] Great news! Your order is on its way - thanks for shopping with us.
+LLM failure falls back to template: [Notify] Your order ORD-1 is on its way (FastShip, ETA 5 days).

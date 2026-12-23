@@ -1,0 +1,192 @@
+{
+  "scenarios": [
+    {
+      "scenario": "happy_path",
+      "status": "completed",
+      "hops": 6,
+      "business_status": "shipped",
+      "context_keys": 25,
+      "duration_ms": 0.175,
+      "path": [
+        "intake",
+        "inventory",
+        "fraud",
+        "payment",
+        "shipping",
+        "notifier"
+      ],
+      "error": null,
+      "context_growth": [
+        10,
+        12,
+        14,
+        17,
+        23,
+        25
+      ]
+    },
+    {
+      "scenario": "out_of_stock",
+      "status": "completed",
+      "hops": 3,
+      "business_status": "rejected",
+      "context_keys": 13,
+      "duration_ms": 0.066,
+      "path": [
+        "intake",
+        "inventory",
+        "notifier"
+      ],
+      "error": null,
+      "context_growth": [
+        9,
+        11,
+        13
+      ]
+    },
+    {
+      "scenario": "fraud_hold",
+      "status": "completed",
+      "hops": 4,
+      "business_status": "held_for_review",
+      "context_keys": 18,
+      "duration_ms": 0.073,
+      "path": [
+        "intake",
+        "inventory",
+        "fraud",
+        "notifier"
+      ],
+      "error": null,
+      "context_growth": [
+        11,
+        13,
+        16,
+        18
+      ]
+    },
+    {
+      "scenario": "payment_declined",
+      "status": "completed",
+      "hops": 5,
+      "business_status": "payment_declined",
+      "context_keys": 19,
+      "duration_ms": 0.092,
+      "path": [
+        "intake",
+        "inventory",
+        "fraud",
+        "payment",
+        "notifier"
+      ],
+      "error": null,
+      "context_growth": [
+        10,
+        12,
+        14,
+        17,
+        19
+      ]
+    },
+    {
+      "scenario": "express_low_budget",
+      "status": "completed",
+      "hops": 6,
+      "business_status": "shipped",
+      "context_keys": 26,
+      "duration_ms": 0.127,
+      "path": [
+        "intake",
+        "inventory",
+        "fraud",
+        "payment",
+        "shipping",
+        "notifier"
+      ],
+      "error": null,
+      "context_growth": [
+        12,
+        14,
+        16,
+        19,
+        24,
+        26
+      ]
+    },
+    {
+      "scenario": "missing_context",
+      "status": "failed",
+      "hops": 3,
+      "business_status": "risk_cleared",
+      "context_keys": 12,
+      "duration_ms": 0.071,
+      "path": [
+        "intake",
+        "inventory",
+        "fraud",
+        "payment"
+      ],
+      "error": "payment refuses to process: missing context keys ['payment_method']",
+      "context_growth": [
+        8,
+        10,
+        12,
+        12
+      ]
+    },
+    {
+      "scenario": "happy_path_max3",
+      "status": "aborted_max_hops",
+      "hops": 3,
+      "business_status": "risk_cleared",
+      "context_keys": 14,
+      "duration_ms": 0.059,
+      "path": [
+        "intake",
+        "inventory",
+        "fraud"
+      ],
+      "error": "max_hops=3 reached",
+      "context_growth": [
+        10,
+        12,
+        14
+      ]
+    }
+  ],
+  "distribution": {
+    "first_match": {
+      "pay_a": 30,
+      "pay_b": 0,
+      "pay_c": 0
+    },
+    "priority": {
+      "pay_a": 30,
+      "pay_b": 0,
+      "pay_c": 0
+    },
+    "round_robin": {
+      "pay_a": 10,
+      "pay_b": 10,
+      "pay_c": 10
+    },
+    "least_loaded": {
+      "pay_a": 10,
+      "pay_b": 10,
+      "pay_c": 10
+    }
+  },
+  "overlaps": {
+    "payment.charge": [
+      "payment",
+      "payment_backup"
+    ]
+  },
+  "roundtrip_lossless": true,
+  "framework": {
+    "agents": 8,
+    "intents": 8,
+    "strategies": 5,
+    "tasks": 7
+  }
+}

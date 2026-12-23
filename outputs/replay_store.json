@@ -1,0 +1,36 @@
+[
+  {
+    "content": "ORD-2",
+    "context": {
+      "billing_country": "US",
+      "customer_id": "C-2",
+      "items": [
+        {
+          "qty": 1,
+          "sku": "SKU-HDMI",
+          "unit_price": 12.0
+        }
+      ],
+      "order_id": "ORD-2",
+      "payment_method": "card",
+      "shipping_country": "US"
+    },
+    "intent": "order.placed",
+    "receiver": null,
+    "sender": "customer"
+  },
+  {
+    "content": "ORD-2",
+    "context": {},
+    "intent": "inventory.check",
+    "receiver": null,
+    "sender": "intake"
+  },
+  {
+    "content": "ORD-2",
+    "context": {},
+    "intent": "risk.assess",
+    "receiver": null,
+    "sender": "inventory"
+  }
+]

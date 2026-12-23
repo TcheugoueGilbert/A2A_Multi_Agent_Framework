@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "a2a-framework"
+version = "1.0.0"
+description = "From-scratch multi-agent collaboration framework: agents, routing, delegation, context, A2A envelope, orchestration"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+viz = ["matplotlib>=3.7"]
+dev = ["pytest>=7.0", "matplotlib>=3.7", "nbformat>=5.9", "nbconvert>=7.0", "ipykernel>=6.0"]
+
+[project.scripts]
+a2a = "a2a.__main__:main"
+
+[tool.setuptools]
+packages = ["a2a"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
